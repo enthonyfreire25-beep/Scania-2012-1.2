@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Scania 2012 - Highway Challenge</title>
+<style>
+    body, html { margin: 0; padding: 0; overflow: hidden; font-family: 'Arial Black', sans-serif; background: #000; }
+    
+    #menu {
+        position: absolute; width: 100%; height: 100%; 
+        background: linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6)), url('https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80');
+        background-size: cover; background-position: center;
+        display: flex; flex-direction: column; justify-content: center; align-items: center; 
+        z-index: 10; color: white;
+    }
+    #menu h1 { font-size: 60px; color: #e31e24; margin: 0; text-shadow: 4px 4px #000; }
+    #menu p { font-size: 18px; margin-bottom: 30px; text-transform: uppercase; letter-spacing: 2px; }
+    #menu button {
+        padding: 20px 60px; font-size: 25px; cursor: pointer; border: none;
+        background: #e31e24; color: white; border-radius: 50px; font-weight: bold;
+        box-shadow: 0 10px 0 #8b1216; transition: 0.1s;
+    }
+    #menu button:active { transform: translateY(5px); box-shadow: 0 5px 0 #8b1216; }
+
+    #score {
+        position: absolute; top: 20px; left: 20px; font-size: 28px;
+        color: #ffff00; z-index: 5; text-shadow: 2px 2px #000;
+    }
+    canvas { display: block; }
+</style>
+</head>
+<body>
+
+<div id="menu">
+    <h1>SCANIA 2012</h1>
+    <p>Deslize para desviar!</p>
+    <button onclick="startGame()">PILOTAR</button>
+</div>
+
+<div id="score">0 KM/H</div>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let laneCount = 3; // 3 pistas estilo Subway Surfers
+let laneWidth;
+let truck = { lane: 1, visualX: 0, width: 80, height: 200, y: 0 };
+let obstacles = [];
+let obstacleSpeed = 14; // Velocidade inicial mais alta
+let score = 0;
+let gameStarted = false;
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    laneWidth = canvas.width / laneCount;
+    truck.width = Math.min(laneWidth * 0.7, 90);
+    truck.height = truck.width * 2.5;
+    truck.y = canvas.height - truck.height - 80;
+    truck.visualX = truck.lane * laneWidth + (laneWidth - truck.width) / 2;
+}
+window.addEventListener('resize', resize);
+resize();
+
+// SISTEMA DE SLIDE (Subway Surfers Style)
+let touchStartX = 0;
+document.addEventListener('touchstart', e => touchStartX = e.changedTouches[0].screenX);
+document.addEventListener('touchend', e => {
+    let diff = e.changedTouches[0].screenX - touchStartX;
+    if (Math.abs(diff) > 30) { // Sensibilidade do swipe
+        if (diff > 0 && truck.lane < laneCount - 1) truck.lane++;
+        else if (diff < 0 && truck.lane > 0) truck.lane--;
+    }
+});
+
+// Teclado também funciona
+document.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' && truck.lane > 0) truck.lane--;
+    if (e.key === 'ArrowRight' && truck.lane < laneCount - 1) truck.lane++;
+});
+
+function drawRoad() {
+    // Grama lateral rápida
+    ctx.fillStyle = '#145214';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    // Asfalto
+    ctx.fillStyle = '#333';
+    ctx.fillRect(10, 0, canvas.width - 20, canvas.height);
+
+    // Faixas da estrada
+    ctx.strokeStyle = '#fff';
+    ctx.setLineDash([60, 40]);
+    ctx.lineDashOffset = -score * 1.5; // Movimento da pista
+    ctx.lineWidth = 6;
+    for (let i = 1; i < laneCount; i++) {
+        ctx.beginPath();
+        ctx.moveTo(i * laneWidth, 0);
+        ctx.lineTo(i * laneWidth, canvas.height);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+}
+
+function drawScania(x, y, w, h) {
+    // Sombra
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(x + 5, y + 10, w, h);
+
+    // Carreta (Baú)
+    ctx.fillStyle = '#f0f0f0';
+    ctx.fillRect(x + 4, y + h * 0.3, w - 8, h * 0.7);
+    // Detalhe da Scania na carreta
+    ctx.fillStyle = '#e31e24';
+    ctx.font = `bold ${w/5}px Arial`;
+    ctx.fillText("SCANIA", x + w/4, y + h*0.7);
+
+    // Cavalo (Cabine)
+    ctx.fillStyle = '#e31e24';
+    ctx.fillRect(x, y, w, h * 0.3);
+    
+    // Para-brisa e janelas
+    ctx.fillStyle = '#111';
+    ctx.fillRect(x + 10, y + 10, w - 20, h * 0.1);
+    
+    // Faróis
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + 5, y + 2, 15, 5);
+    ctx.fillRect(x + w - 20, y + 2, 15, 5);
+}
+
+function drawObstacle(obs) {
+    if (obs.type === 'barril') {
+        // Barril detalhado
+        ctx.fillStyle = '#8b4513';
+        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+        ctx.fillStyle = '#5d2e0d';
+        ctx.fillRect(obs.x, obs.y + 10, obs.width, 5);
+        ctx.fillRect(obs.x, obs.y + 35, obs.width, 5);
+    } else {
+        // Animal (Vaca/Boi)
+        ctx.fillStyle = '#fff'; // Corpo
+        ctx.fillRect(obs.x + 5, obs.y + 5, obs.width - 10, obs.height - 10);
+        ctx.fillStyle = '#000'; // Manchas
+        ctx.fillRect(obs.x + 10, obs.y + 10, 10, 10);
+        ctx.fillRect(obs.x + 30, obs.y + 25, 10, 10);
+        ctx.fillStyle = '#ffc0cb'; // Focinho
+        ctx.fillRect(obs.x + 15, obs.y, 20, 10);
+    }
+}
+
+function startGame() {
+    document.getElementById('menu').style.display = 'none';
+    gameStarted = true;
+    loop();
+}
+
+function loop() {
+    if (!gameStarted) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    
+    score += obstacleSpeed / 2;
+    document.getElementById('score').innerText = `${Math.floor(80 + score/10)} KM/H`;
+
+    drawRoad();
+
+    // Movimento suave lateral
+    let targetX = truck.lane * laneWidth + (laneWidth - truck.width) / 2;
+    truck.visualX += (targetX - truck.visualX) * 0.25; // Troca de pista rápida
+
+    drawScania(truck.visualX, truck.y, truck.width, truck.height);
+
+    // Gerar obstáculos
+    if (Math.random() < 0.03) { // Chance por frame
+        let lane = Math.floor(Math.random() * laneCount);
+        let exists = obstacles.some(o => o.lane === lane && o.y < 200);
+        if (!exists) {
+            obstacles.push({
+                lane: lane,
+                x: lane * laneWidth + (laneWidth - 60) / 2,
+                y: -100,
+                width: 60,
+                height: 60,
+                type: Math.random() > 0.5 ? 'barril' : 'animal'
+            });
+        }
+    }
+
+    obstacles.forEach((obs, i) => {
+        obs.y += obstacleSpeed;
+        drawObstacle(obs);
+
+        // Colisão precisa
+        if (truck.visualX < obs.x + obs.width - 10 &&
+            truck.visualX + truck.width > obs.x + 10 &&
+            truck.y < obs.y + obs.height - 10 &&
+            truck.y + truck.height > obs.y + 10) {
+            alert("ACIDENTE! Sua Scania parou no acostamento.");
+            location.reload();
+        }
+
+        if (obs.y > canvas.height) {
+            obstacles.splice(i, 1);
+            obstacleSpeed += 0.05; // Jogo acelera gradualmente
+        }
+    });
+
+    requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
